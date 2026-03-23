@@ -15,15 +15,43 @@ Example:
 cd /home/kidoly/Downloads
 unzip arr
 ```
+## Install docker adn docker compose
+```bash
+# Add Docker's official GPG key:
+sudo apt update
+sudo apt install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+# Add the repository to Apt sources:
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+
+sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
 
 ## Start and stop the stack
-Make sure you are in the folder containing `docker-compose.yml` and `.env`, then run:
+Make sure you are in the folder containing `docker-compose.yaml` and `.env`, then run:
 
 ```bash
-sudo docker-compose up -d
-sudo docker-compose stop
-sudo docker-compose rm
+sudo docker compose up -d
 ```
+
+### Required environment files
+Before starting, make sure these files exist and are configured:
+
+- `.env` (used by most services)
+- `vpn/wg.env` (used by Gluetun/VPN)
+
+Without `vpn/wg.env`, `qbittorrent` will not start because it depends on the `vpn` service.
 
 ## Permissions
 Set ownership for the base media folder defined in `.env` (default: `/media/Arr`) using the UID/GID from `.env`:
@@ -81,11 +109,26 @@ Open http://localhost:7878.
 ### 5) Lidarr
 Open http://localhost:8686 and repeat the same setup flow as Sonarr/Radarr.
 
-### 6) Readarr
-Readarr image was removed on **2025-07-23** (no longer supported by linuxserver for this stack).
 
-### 7) Homarr
+### 6) Homarr
 Open http://localhost:7575.
+
+### 7) Jellyseerr
+Open http://localhost:5055.
+
+Use Jellyseerr as a request frontend connected to Jellyfin, Sonarr, and Radarr.
+
+### 8) Bazarr
+Open http://localhost:6767.
+
+Configure subtitle paths to match mounted folders:
+- `/data/Movies`
+- `/data/TVShows`
+
+### 9) VPN (Gluetun)
+`qbittorrent` runs through the `vpn` container (`network_mode: service:vpn`).
+
+If qBittorrent is unreachable on port `8080`, first check that the `vpn` container is healthy and your `vpn/wg.env` values are correct.
 
 ## Add indexers in Prowlarr
 1. In Prowlarr, open **Indexers**.
@@ -102,7 +145,7 @@ If startup fails because port `1900` is already used (often by `rygel`), remove 
 
 ```bash
 sudo apt-get remove rygel
-sudo docker-compose up -d
+sudo docker compose up -d
 ```
 
 In Jellyfin, map libraries to the container paths from your compose volumes (the right side of each `host:container` mapping).
