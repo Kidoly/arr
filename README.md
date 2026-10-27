@@ -3,7 +3,6 @@
 ## Useful links
 - [Servarr Wiki](https://wiki.servarr.com/)
 - [TRaSH Guides](https://trash-guides.info/)
-- [ASCII Art Generator](https://patorjk.com/software/taag/#p=display&f=ANSI%20Shadow)
 
 ## Download project files
 Repository:
