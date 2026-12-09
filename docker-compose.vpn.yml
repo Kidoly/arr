@@ -1,0 +1,38 @@
+# Mode VPN : qBittorrent passe entièrement par Gluetun (kill-switch inclus).
+# Activé par ./setup.sh (COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml dans .env).
+
+services:
+  vpn:
+    image: qmcgaw/gluetun:latest
+    container_name: vpn
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    env_file:
+      - ./vpn/gluetun.env
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      QBIT_PORT: ${QBIT_PORT:-8080} # utilisé par vpn/qbittorrent-port.sh
+    volumes:
+      - ${CONFIG_ROOT}/gluetun:/gluetun
+      - ./vpn/qbittorrent-port.sh:/scripts/qbittorrent-port.sh:ro
+    ports:
+      # Les ports de qBittorrent sont publiés par le conteneur VPN
+      - ${QBIT_PORT:-8080}:${QBIT_PORT:-8080}
+      - ${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}
+      - ${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/udp
+    networks:
+      default:
+        # Les autres applis joignent qBittorrent via "qbittorrent", avec ou sans VPN
+        aliases:
+          - qbittorrent
+    restart: unless-stopped
+
+  qbittorrent:
+    network_mode: service:vpn
+    ports: !reset []
+    depends_on:
+      vpn:
+        condition: service_healthy
+        restart: true

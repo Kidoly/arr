@@ -1,166 +1,117 @@
-# ARR Stack Setup Guide
+# Stack ARR
 
-## Useful links
-- [Servarr Wiki](https://wiki.servarr.com/)
-- [TRaSH Guides](https://trash-guides.info/)
+Stack média auto-hébergée, déployée et configurée **en une commande** :
 
-## Download project files
-Repository:
-https://github.com/Kidoly/arr
+| Appli | Rôle | Port |
+|---|---|---|
+| [Jellyfin](https://jellyfin.org) | Lecteur multimédia | 8096 |
+| [Seerr](https://docs.seerr.dev) | Demandes de films et séries (ex-Jellyseerr) | 5055 |
+| [Sonarr](https://sonarr.tv) / [Radarr](https://radarr.video) / [Lidarr](https://lidarr.audio) | Séries / films / musique | 8989 / 7878 / 8686 |
+| [Prowlarr](https://prowlarr.com) + [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | Indexeurs (+ contournement Cloudflare) | 9696 |
+| [Bazarr](https://www.bazarr.media) | Sous-titres | 6767 |
+| [qBittorrent](https://www.qbittorrent.org) | Client torrent, optionnellement derrière [Gluetun](https://github.com/qdm12/gluetun) (VPN) | 8080 |
+| [Homarr](https://homarr.dev) | Tableau de bord | 7575 |
 
-Example:
+## Installation
 
-```bash
-cd /home/kidoly/Downloads
-unzip arr
-```
-## Install docker adn docker compose
-```bash
-# Add Docker's official GPG key:
-sudo apt update
-sudo apt install ca-certificates curl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-
-# Add the repository to Apt sources:
-sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
-Types: deb
-URIs: https://download.docker.com/linux/debian
-Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
-Components: stable
-Signed-By: /etc/apt/keyrings/docker.asc
-EOF
-
-sudo apt update
-
-sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
-
-## Start and stop the stack
-Make sure you are in the folder containing `docker-compose.yaml` and `.env`, then run:
+Sur une machine Linux (Debian, Ubuntu, Fedora, Arch…) :
 
 ```bash
-sudo docker compose up -d
+git clone https://github.com/Kidoly/arr.git
+cd arr
+./setup.sh
 ```
 
-### Required environment files
-Before starting, make sure these files exist and are configured:
+Le script :
 
-- `.env` (used by most services)
-- `vpn/wg.env` (used by Gluetun/VPN)
+1. installe ce qui manque (Docker et le plugin compose via le script officiel, `curl`, `jq`, `openssl`) ;
+2. pose quelques questions : dossiers, identifiant et mot de passe, **avec ou sans VPN** ;
+3. génère `.env` (mot de passe et clés d'API) et crée l'arborescence ;
+4. démarre les conteneurs ;
+5. **relie toutes les applis entre elles** via leurs clés d'API (voir ci-dessous) ;
+6. affiche les URLs, l'identifiant, le mot de passe et les clés d'API.
 
-Without `vpn/wg.env`, `qbittorrent` will not start because it depends on the `vpn` service.
-
-## Permissions
-Set ownership for the base media folder defined in `.env` (default: `/media/Arr`) using the UID/GID from `.env`:
+Sans aucune question :
 
 ```bash
-chown -R 1000:1000 /media/Arr
+./setup.sh --no-vpn -y                        # valeurs par défaut
+DATA_ROOT=/srv/media ./setup.sh --vpn -y      # nécessite vpn/gluetun.env déjà rempli
 ```
 
-## First-time service configuration
+## Ce qui est configuré automatiquement
 
-### 1) qBittorrent
-qBittorrent starts with a temporary admin password.
+Un seul identifiant (par défaut `admin`) et un seul mot de passe pour toutes les applis.
 
-1. Read container logs:
-  ```bash
-  sudo docker logs qbittorrent
-  ```
-2. Find the temporary password in the logs.
-3. Open http://localhost:8080 and log in.
-4. Go to **Tools → Options → WebUI**:
-  - Change username/password.
-  - Optionally enable *Bypass authentication for clients on localhost*.
+- **qBittorrent** : identifiants, téléchargements dans `/data/torrents`, gestion automatique des torrents, catégories `tv`, `movies`, `music`.
+- **Sonarr / Radarr / Lidarr** : connexion par formulaire, dossier racine (`/data/media/tv`, `/movies`, `/music`), qBittorrent comme client de téléchargement, notification Jellyfin pour rafraîchir la bibliothèque à chaque import.
+- **Prowlarr** : Sonarr, Radarr et Lidarr ajoutés en *Full Sync*, FlareSolverr comme proxy (tag `flaresolverr`), qBittorrent.
+- **Jellyfin** : assistant de démarrage, compte administrateur, bibliothèques Films / Séries / Musique, clé d'API.
+- **Bazarr** : Sonarr et Radarr reliés, profil de langues (`SUBTITLE_LANGS`, par défaut `fr,en`) appliqué par défaut, fournisseurs gratuits (Podnapisi, Gestdown, sous-titres intégrés).
+- **Seerr** : connecté à Jellyfin (compte admin = compte Jellyfin), bibliothèques synchronisées, Radarr et Sonarr comme serveurs par défaut.
 
-### 2) Prowlarr
-Open http://localhost:9696.
+Il reste à faire à la main :
 
-1. Go to **Settings → Download Clients → + → qBittorrent**.
-2. Set:
-  - Port: qBittorrent WebUI port (default `8080`)
-  - Username/password: values set in qBittorrent
-  - Host: `qbittorrent`, `localhost`, or your host IP
-3. Click **Test** and save when successful.
+1. **Prowlarr** : ajouter tes indexeurs (ils sont synchronisés tout seuls vers Sonarr/Radarr/Lidarr). Pour un indexeur protégé par Cloudflare, ajoute-lui le tag `flaresolverr`.
+2. **Homarr** : créer ton compte au premier accès, puis ajouter les intégrations avec les clés affichées par `./setup.sh info`.
+3. Optionnel : ajouter un compte [OpenSubtitles.com](https://www.opensubtitles.com) dans Bazarr, ou régler les profils de qualité avec les [TRaSH Guides](https://trash-guides.info/).
 
-### 3) Sonarr
-Open http://localhost:8989.
+`./setup.sh configure` relance la liaison à tout moment, sans créer de doublons.
 
-1. **Settings → Media Management → Add Root Folder**
-  - Use the right side of the Sonarr volume mapping.
-  - Example: `${ARRPATH}Sonarr/tvshows:/data/tvshows` → root folder is `/data/tvshows`.
-2. **Settings → Download Clients → + → qBittorrent** (same as in Prowlarr).
-3. Copy Sonarr API key from **Settings → General**.
-4. In Prowlarr, go to **Settings → Apps → + → Sonarr** and paste API key.
-5. In Sonarr, enable **Show Advanced**, then set backup path under **Backups**.
-  - Example: `${ARRPATH}Sonarr/backup:/data/Backup` → use `/data/Backup`.
+## VPN
 
-### 4) Radarr
-Open http://localhost:7878.
-
-1. Set root folder in **Settings → Media Management** (example: `/data/movies`).
-2. Configure qBittorrent in **Settings → Download Clients**.
-3. Copy API key from **Settings → General**.
-4. Add Radarr in Prowlarr under **Settings → Apps**.
-5. Enable **Show Advanced** and set backup folder (example: `/data/Backup`).
-
-### 5) Lidarr
-Open http://localhost:8686 and repeat the same setup flow as Sonarr/Radarr.
-
-
-### 6) Homarr
-Open http://localhost:7575.
-
-### 7) Jellyseerr
-Open http://localhost:5055.
-
-Use Jellyseerr as a request frontend connected to Jellyfin, Sonarr, and Radarr.
-
-### 8) Bazarr
-Open http://localhost:6767.
-
-Configure subtitle paths to match mounted folders:
-- `/data/Movies`
-- `/data/TVShows`
-
-### 9) VPN (Gluetun)
-`qbittorrent` runs through the `vpn` container (`network_mode: service:vpn`).
-
-If qBittorrent is unreachable on port `8080`, first check that the `vpn` container is healthy and your `vpn/wg.env` values are correct.
-
-## Add indexers in Prowlarr
-1. In Prowlarr, open **Indexers**.
-2. Click **Add Indexer**, select an indexer, test, and save.
-3. Click **Sync App Indexers**.
-4. In **Settings → Apps**, verify each app shows **Full Sync**.
-
-At this point, your ARR stack is ready. You can add movies in Radarr and series in Sonarr, then trigger searches.
-
-## Jellyfin setup
-Open http://localhost:8096.
-
-If startup fails because port `1900` is already used (often by `rygel`), remove it and restart:
+En mode VPN, qBittorrent n'a aucun accès réseau en dehors du tunnel Gluetun (kill-switch). Les autres applis le joignent toujours via le nom `qbittorrent`, ce qui permet de basculer d'un mode à l'autre sans rien reconfigurer :
 
 ```bash
-sudo apt-get remove rygel
-sudo docker compose up -d
+./setup.sh vpn on    # demande le fournisseur et les identifiants si vpn/gluetun.env n'existe pas
+./setup.sh vpn off
 ```
 
-In Jellyfin, map libraries to the container paths from your compose volumes (the right side of each `host:container` mapping).
+Fournisseurs supportés et variables : [wiki Gluetun](https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers). Tu peux aussi copier `vpn/gluetun.env.example` vers `vpn/gluetun.env` et le remplir à la main.
 
-Example:
+Avec un fournisseur qui propose le port forwarding (ProtonVPN, PIA…), réponds « oui » à la question correspondante : Gluetun transmet automatiquement le port ouvert à qBittorrent.
 
-```yaml
-volumes:
-  - ${ARRPATH}Radarr/movies:/data/Movies
-  - ${ARRPATH}Sonarr/tvshows:/data/TVShows
-  - ${ARRPATH}Lidarr/music:/data/Music
-  - ${ARRPATH}Readarr/books:/data/Books
+## Arborescence
+
+Recommandation [TRaSH Guides](https://trash-guides.info/File-and-Folder-Structure/) : téléchargements et médias sont sur le même volume `/data` dans les conteneurs, ce qui permet les **hardlinks** (import instantané, pas d'espace disque en double).
+
+```
+${DATA_ROOT}            (/data dans les conteneurs)
+├── torrents/{tv,movies,music}
+└── media/{tv,movies,music}
+
+${CONFIG_ROOT}          une configuration par appli
+├── sonarr/  radarr/  lidarr/  prowlarr/  bazarr/
+├── qbittorrent/  jellyfin/  seerr/  homarr/  gluetun/
 ```
 
-Use these paths in Jellyfin:
-- `/data/Movies`
-- `/data/TVShows`
-- `/data/Music`
-- `/data/Books`
+## Commandes
+
+```bash
+./setup.sh             # installe / met à jour la config et relie les applis
+./setup.sh configure   # relance uniquement la liaison
+./setup.sh update      # télécharge les nouvelles images et redémarre
+./setup.sh vpn on|off  # bascule le VPN
+./setup.sh info        # URLs, identifiants, clés d'API
+./setup.sh status      # état des conteneurs
+./setup.sh logs sonarr # logs d'un service
+./setup.sh down        # arrête tout
+```
+
+Tout est stocké dans `.env`, qui n'est pas versionné. Après une modification (port, dossier…), relance `./setup.sh`.
+
+## Dépannage
+
+- **Un port est déjà utilisé** : le script propose un autre port, ou change la variable `*_PORT` dans `.env`.
+- **Le VPN ne démarre pas** : `./setup.sh logs vpn`, puis vérifie `vpn/gluetun.env`.
+- **Mot de passe changé dans une appli** : remets-le dans `ARR_PASSWORD` (`.env`) pour que `./setup.sh configure` puisse se reconnecter.
+- **Accélération matérielle Jellyfin** : décommente le bloc `devices` du service `jellyfin` dans `docker-compose.yml`.
+
+## Migration depuis l'ancienne version du repo
+
+L'ancienne version utilisait `ARRPATH` et un dossier `Downloads` séparé des médias, ce qui empêchait les hardlinks. Le plus simple est de repartir d'une configuration neuve :
+
+1. arrête l'ancienne stack (`docker compose down` avec l'ancien fichier) ;
+2. lance `./setup.sh` ;
+3. déplace tes médias dans `${DATA_ROOT}/media/{movies,tv,music}`, puis dans Sonarr, Radarr et Lidarr utilise *Bibliothèque → Importer* pour les retrouver.
+
+Readarr a été retiré : le projet est abandonné depuis 2025.

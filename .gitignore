@@ -1,0 +1,3 @@
+# Générés par setup.sh (contiennent mots de passe et clés d'API)
+.env
+vpn/gluetun.env
