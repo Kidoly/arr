@@ -1,0 +1,185 @@
+# Stack ARR — fichier de base (sans VPN).
+# Le mode VPN ajoute docker-compose.vpn.yml par-dessus (voir COMPOSE_FILE dans .env).
+#
+# Arborescence (recommandation TRaSH Guides, permet les hardlinks) :
+#   ${DATA_ROOT}/torrents/{tv,movies,music}   -> téléchargements qBittorrent
+#   ${DATA_ROOT}/media/{tv,movies,music}      -> bibliothèques Sonarr/Radarr/Lidarr/Jellyfin
+#   ${CONFIG_ROOT}/<appli>                     -> configuration de chaque appli
+
+x-common-env: &common-env
+  PUID: ${PUID:-1000}
+  PGID: ${PGID:-1000}
+  TZ: ${TZ:-Europe/Paris}
+
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment:
+      <<: *common-env
+      PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?lance ./setup.sh}
+      PROWLARR__AUTH__METHOD: Forms
+      PROWLARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/prowlarr:/config
+    ports:
+      - ${PROWLARR_PORT:-9696}:9696
+    healthcheck: &arr-health
+      test: curl -fsS http://localhost:9696/ping || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      LOG_LEVEL: info
+      TZ: ${TZ:-Europe/Paris}
+    restart: unless-stopped
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    environment:
+      <<: *common-env
+      SONARR__AUTH__APIKEY: ${SONARR_API_KEY:?lance ./setup.sh}
+      SONARR__AUTH__METHOD: Forms
+      SONARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/sonarr:/config
+      - ${DATA_ROOT}:/data
+    ports:
+      - ${SONARR_PORT:-8989}:8989
+    healthcheck:
+      <<: *arr-health
+      test: curl -fsS http://localhost:8989/ping || exit 1
+    restart: unless-stopped
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    environment:
+      <<: *common-env
+      RADARR__AUTH__APIKEY: ${RADARR_API_KEY:?lance ./setup.sh}
+      RADARR__AUTH__METHOD: Forms
+      RADARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/radarr:/config
+      - ${DATA_ROOT}:/data
+    ports:
+      - ${RADARR_PORT:-7878}:7878
+    healthcheck:
+      <<: *arr-health
+      test: curl -fsS http://localhost:7878/ping || exit 1
+    restart: unless-stopped
+
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    environment:
+      <<: *common-env
+      LIDARR__AUTH__APIKEY: ${LIDARR_API_KEY:?lance ./setup.sh}
+      LIDARR__AUTH__METHOD: Forms
+      LIDARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/lidarr:/config
+      - ${DATA_ROOT}:/data
+    ports:
+      - ${LIDARR_PORT:-8686}:8686
+    healthcheck:
+      <<: *arr-health
+      test: curl -fsS http://localhost:8686/ping || exit 1
+    restart: unless-stopped
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    environment:
+      <<: *common-env
+    volumes:
+      - ${CONFIG_ROOT}/bazarr:/config
+      - ${DATA_ROOT}/media:/data/media
+    ports:
+      - ${BAZARR_PORT:-6767}:6767
+    restart: unless-stopped
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    environment:
+      <<: *common-env
+      # Port interne = port publié : qBittorrent rejette les requêtes si les deux diffèrent
+      WEBUI_PORT: ${QBIT_PORT:-8080}
+      TORRENTING_PORT: ${TORRENT_PORT:-6881}
+    volumes:
+      - ${CONFIG_ROOT}/qbittorrent:/config
+      - ${DATA_ROOT}:/data
+    ports:
+      - ${QBIT_PORT:-8080}:${QBIT_PORT:-8080}
+      - ${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}
+      - ${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/udp
+    healthcheck:
+      test: curl -fsS -o /dev/null http://localhost:$${WEBUI_PORT}/ || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    environment:
+      <<: *common-env
+    volumes:
+      - ${CONFIG_ROOT}/jellyfin:/config
+      - ${DATA_ROOT}/media:/data/media
+    ports:
+      - ${JELLYFIN_PORT:-8096}:8096
+      - 7359:7359/udp # découverte des clients sur le réseau local
+    # Accélération matérielle Intel/AMD (décommente si /dev/dri existe) :
+    # devices:
+    #   - /dev/dri:/dev/dri
+    healthcheck:
+      test: curl -fsS http://localhost:8096/health || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: seerr
+    init: true
+    environment:
+      LOG_LEVEL: info
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - ${CONFIG_ROOT}/seerr:/app/config
+    ports:
+      - ${SEERR_PORT:-5055}:5055
+    depends_on:
+      - jellyfin
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  homarr:
+    image: ghcr.io/homarr-labs/homarr:latest
+    container_name: homarr
+    environment:
+      SECRET_ENCRYPTION_KEY: ${HOMARR_SECRET_KEY:?lance ./setup.sh}
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - ${CONFIG_ROOT}/homarr:/appdata
+    ports:
+      - ${HOMARR_PORT:-7575}:7575
+    restart: unless-stopped
